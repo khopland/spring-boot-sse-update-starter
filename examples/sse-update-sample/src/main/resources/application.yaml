@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: sse-update-sample
+  docker:
+    compose:
+      file: examples/compose.yaml
+  threads:
+    virtual:
+      enabled: true
+  jpa:
+    hibernate:
+      ddl-auto: update
+
+sse:
+  update:
+    endpoint: /sse/updates
+    heartbeat-interval: 15s
+    connection-timeout: 30m

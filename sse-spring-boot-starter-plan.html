@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation plan — SSE Spring Boot starter</title>
+  <script>
+    (() => {
+      const saved = localStorage.getItem('sse-plan-theme');
+      const dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.classList.toggle('dark', dark);
+    })();
+  </script>
+  <style>
+    :root {
+      --page: #faf9f5;
+      --paper: #ffffff;
+      --ink: #181816;
+      --text: #3f3e39;
+      --muted: #79776f;
+      --line: #d7d2c8;
+      --soft: #f0ede5;
+      --accent: #cf6848;
+      --accent-soft: #f4ddd4;
+      --good: #657b4d;
+      --good-soft: #e3eadb;
+      --warn: #9a6a2f;
+      --warn-soft: #f3e7ce;
+      --code: #1d1d1a;
+      --code-text: #eeece5;
+      --shadow: 0 12px 32px rgba(37, 32, 24, 0.07);
+      --serif: ui-serif, Georgia, 'Times New Roman', serif;
+      --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    }
+
+    html.dark {
+      --page: #171715;
+      --paper: #22221f;
+      --ink: #f5f2e9;
+      --text: #d6d1c6;
+      --muted: #a19c91;
+      --line: #45433d;
+      --soft: #2b2a26;
+      --accent: #e08363;
+      --accent-soft: #492f27;
+      --good: #9db783;
+      --good-soft: #2c3826;
+      --warn: #d2a663;
+      --warn-soft: #413421;
+      --code: #0f0f0e;
+      --code-text: #f1eee7;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, a { font: inherit; }
+    a { color: var(--accent); }
+    code { font-family: var(--mono); font-size: 0.9em; }
+
+    .page { width: min(1120px, calc(100% - 40px)); margin: 0 auto; padding: 32px 0 96px; }
+    .topbar { display: flex; justify-content: flex-end; margin-bottom: 32px; }
+    .theme-toggle {
+      border: 1px solid var(--line);
+      color: var(--text);
+      background: var(--paper);
+      border-radius: 999px;
+      padding: 7px 11px;
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .theme-toggle:hover { border-color: var(--accent); }
+
+    header { max-width: 890px; margin-bottom: 42px; }
+    .eyebrow {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+    h1, h2, h3 { color: var(--ink); }
+    h1 {
+      font: 500 clamp(36px, 6vw, 62px)/1.03 var(--serif);
+      letter-spacing: -0.035em;
+      margin: 0 0 18px;
+      max-width: 850px;
+    }
+    .lede { color: var(--muted); font-size: 17px; max-width: 760px; margin: 0; }
+    .lede strong { color: var(--text); }
+
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 66px;
+    }
+    .summary-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 17px 18px;
+      box-shadow: var(--shadow);
+    }
+    .summary-card .k {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 5px;
+    }
+    .summary-card .v { color: var(--ink); font-size: 16px; font-weight: 650; }
+    .summary-card .v.accent { color: var(--accent); }
+
+    section { margin-bottom: 68px; }
+    .section-head { display: flex; gap: 13px; align-items: baseline; margin-bottom: 7px; }
+    .section-no {
+      background: var(--soft);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 7px;
+    }
+    h2 { font: 500 28px/1.2 var(--serif); letter-spacing: -0.015em; margin: 0; }
+    h3 { font: 650 16px/1.3 var(--sans); margin: 0 0 7px; }
+    .section-intro { color: var(--muted); font-size: 14px; max-width: 760px; margin: 0 0 26px 48px; }
+
+    .decision {
+      display: grid;
+      grid-template-columns: 9px 1fr;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+    .decision .rail { background: var(--accent); }
+    .decision .body { padding: 23px 25px; }
+    .decision p { margin: 6px 0 0; font-size: 14px; max-width: 850px; }
+    .decision ul { margin-bottom: 0; }
+
+    .architecture {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 28px;
+      overflow-x: auto;
+      box-shadow: var(--shadow);
+    }
+    .flow { min-width: 790px; display: grid; grid-template-columns: 1.15fr 50px 1.15fr 50px 1.15fr; align-items: stretch; }
+    .flow-box { border: 1px solid var(--line); background: var(--page); border-radius: 10px; padding: 18px; }
+    .flow-box.core { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+    .flow-box.transport { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 50%, var(--line)); }
+    .flow-box .label { color: var(--muted); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 7px; }
+    .flow-box strong { color: var(--ink); display: block; margin-bottom: 7px; }
+    .flow-box span { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .arrow { display: grid; place-items: center; color: var(--accent); font-size: 22px; }
+    .flow-note { font-size: 12px; color: var(--muted); margin: 16px 0 0; }
+
+    .module-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+    .module {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 19px 20px;
+    }
+    .module .name { color: var(--accent); font-family: var(--mono); font-size: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+    .module p { color: var(--muted); font-size: 13px; margin: 0; }
+    .module .tag { display: inline-block; margin-top: 11px; background: var(--soft); border-radius: 5px; padding: 3px 7px; color: var(--text); font: 10px var(--mono); }
+
+    .code-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .code-card { min-width: 0; }
+    .file-label { color: var(--muted); font: 11px var(--mono); margin: 0 0 8px 3px; }
+    pre {
+      margin: 0;
+      height: 100%;
+      overflow: auto;
+      padding: 18px;
+      border-radius: 11px;
+      background: var(--code);
+      color: var(--code-text);
+      font: 12px/1.65 var(--mono);
+    }
+    pre .kw { color: #e68a6d; }
+    pre .type { color: #b8cf9f; }
+    pre .cm { color: #8e8c84; }
+    pre .str { color: #d7c487; }
+
+    .steps { position: relative; }
+    .step { display: grid; grid-template-columns: 105px 25px 1fr; gap: 0 15px; }
+    .step .when { color: var(--muted); font: 11px/1.35 var(--mono); text-align: right; padding-top: 4px; }
+    .track { display: flex; flex-direction: column; align-items: center; }
+    .dot { width: 13px; height: 13px; border: 3px solid var(--accent); background: var(--page); border-radius: 50%; margin-top: 3px; flex: 0 0 auto; }
+    .line { width: 1px; background: var(--line); flex: 1; margin: 5px 0; }
+    .step:last-child .line { display: none; }
+    .step-body { padding-bottom: 31px; }
+    .step-body p { color: var(--muted); font-size: 13px; margin: 0 0 10px; max-width: 770px; }
+    .deliverables { display: flex; flex-wrap: wrap; gap: 6px; }
+    .deliverables span { background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: 3px 7px; font: 10px var(--mono); }
+
+    .table { border: 1px solid var(--line); border-radius: 11px; overflow: hidden; background: var(--paper); }
+    .row { display: grid; grid-template-columns: 1.1fr 1.45fr 1.25fr; }
+    .row + .row { border-top: 1px solid var(--line); }
+    .cell { padding: 14px 16px; font-size: 13px; }
+    .cell + .cell { border-left: 1px solid var(--line); }
+    .row.head { background: var(--soft); color: var(--ink); font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.07em; }
+    .row.head .cell { font-size: 10px; }
+    .state { display: inline-block; border-radius: 5px; padding: 2px 7px; font: 10px var(--mono); }
+    .state.now { background: var(--accent-soft); color: var(--accent); }
+    .state.target { background: var(--good-soft); color: var(--good); }
+
+    .checks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .check { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 17px 18px 17px 47px; position: relative; font-size: 13px; }
+    .check::before { content: '✓'; position: absolute; left: 18px; top: 16px; color: var(--good); font-weight: 800; }
+    .check strong { display: block; color: var(--ink); margin-bottom: 4px; }
+    .check span { color: var(--muted); }
+
+    .risk-list { display: grid; gap: 11px; }
+    .risk { display: grid; grid-template-columns: 80px 1fr 1.25fr; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--paper); }
+    .risk > div { padding: 14px 16px; font-size: 13px; }
+    .risk > div + div { border-left: 1px solid var(--line); }
+    .severity { font: 10px var(--mono); letter-spacing: 0.06em; color: var(--warn); background: var(--warn-soft); display: grid; place-items: center; }
+    .severity.high { color: var(--accent); background: var(--accent-soft); }
+    .risk strong { color: var(--ink); }
+
+    .config { columns: 2; column-gap: 32px; background: var(--paper); border: 1px solid var(--line); border-radius: 11px; padding: 19px 22px; }
+    .config div { break-inside: avoid; font-size: 12px; margin-bottom: 10px; }
+    .config code { color: var(--accent); }
+    .config span { color: var(--muted); display: block; margin-top: 2px; }
+
+    .questions { display: grid; gap: 12px; }
+    .question { background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 9px; padding: 16px 18px; }
+    .question strong { color: var(--ink); font-size: 14px; }
+    .question p { color: var(--muted); font-size: 13px; margin: 5px 0 0; }
+
+    footer { border-top: 1px solid var(--line); padding-top: 22px; color: var(--muted); font-size: 12px; }
+    footer p { margin: 5px 0; }
+
+    @media (max-width: 850px) {
+      .summary, .module-grid, .code-grid, .checks { grid-template-columns: 1fr 1fr; }
+      .summary { grid-template-columns: 1fr 1fr; }
+      .row { grid-template-columns: 1fr; }
+      .cell + .cell { border-left: 0; border-top: 1px dashed var(--line); }
+      .risk { grid-template-columns: 65px 1fr; }
+      .risk > div:nth-child(3) { grid-column: 1 / -1; border-left: 0; border-top: 1px dashed var(--line); }
+    }
+    @media (max-width: 620px) {
+      .page { width: min(100% - 26px, 1120px); padding-top: 18px; }
+      .topbar { margin-bottom: 24px; }
+      .summary, .module-grid, .code-grid, .checks { grid-template-columns: 1fr; }
+      .section-intro { margin-left: 0; }
+      .step { grid-template-columns: 68px 20px 1fr; gap: 0 10px; }
+      .config { columns: 1; }
+      .architecture { padding: 18px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="topbar">
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle color theme">Theme: auto</button>
+    </div>
+
+    <header>
+      <div class="eyebrow">Implementation plan · sse-spring-example</div>
+      <h1>Turn the SSE example into a transport-neutral Spring Boot starter</h1>
+      <p class="lede">
+        Extract the reusable connection and fan-out behavior from the task demo. Applications publish a small update event;
+        <strong>JMS, Redis, Kafka, a database log, or a custom messaging service</strong> can carry it between instances.
+      </p>
+    </header>
+
+    <div class="summary">
+      <div class="summary-card"><div class="k">Recommended scope</div><div class="v accent">Spring MVC first</div></div>
+      <div class="summary-card"><div class="k">Implementation</div><div class="v">5 reviewable slices</div></div>
+      <div class="summary-card"><div class="k">Core dependency</div><div class="v">No broker or database</div></div>
+      <div class="summary-card"><div class="k">Estimated effort</div><div class="v">7–10 engineering days</div></div>
+    </div>
+
+    <section>
+      <div class="section-head"><span class="section-no">01</span><h2>Recommendation</h2></div>
+      <p class="section-intro">Keep the first release small enough to explain, test, and support.</p>
+      <div class="decision">
+        <div class="rail"></div>
+        <div class="body">
+          <h3>Build one MVC starter around a transport SPI</h3>
+          <p>The starter owns SSE connections, heartbeat, serialization, filtering, lifecycle, and the HTTP endpoint. A transport owns only cluster-wide publish and subscribe. The application owns domain writes and decides which changes produce update events.</p>
+          <ul>
+            <li>Ship an in-memory transport for single-instance development.</li>
+            <li>Move the current JMS code into an optional, provider-neutral JMS adapter; do not depend on Artemis from the core starter.</li>
+            <li>Add a JDBC event-log adapter as the database example. Let other systems implement one small interface.</li>
+            <li>Keep the React app and task entity as a sample consumer, not as part of the starter.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><span class="section-no">02</span><h2>Target architecture</h2></div>
+      <p class="section-intro">The dependency direction is the main design constraint: transport adapters depend on the SPI, never the reverse.</p>
+      <div class="architecture">
+        <div class="flow" aria-label="Target update flow">
+          <div class="flow-box">
+            <div class="label">Consumer application</div>
+            <strong>Domain transaction</strong>
+            <span>Save task, order, document, etc.</span>
+            <span>Call <code>SseUpdatePublisher</code></span>
+          </div>
+          <div class="arrow">→</div>
+          <div class="flow-box transport">
+            <div class="label">Pluggable transport</div>
+            <strong><code>UpdateEventTransport</code></strong>
+            <span>local · JMS · JDBC log</span>
+            <span>custom Redis / Kafka / service</span>
+          </div>
+          <div class="arrow">→</div>
+          <div class="flow-box core">
+            <div class="label">Starter runtime on every node</div>
+            <strong>Local SSE dispatcher</strong>
+            <span>Filter → serialize → emit</span>
+            <span>Browser refetches affected data</span>
+          </div>
+        </div>
+        <p class="flow-note">Every application node subscribes to every event. A database adapter therefore reads an append-only broadcast log with a cursor per node; it must not use competing-consumer queue semantics.</p>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><span class="section-no">03</span><h2>Module layout</h2></div>
+      <p class="section-intro">Convert the root build to a Gradle multi-project build. Artifact names must not start with <code>spring-boot</code>.</p>
+      <div class="module-grid">
+        <div class="module">
+          <div class="name">sse-update-core</div>
+          <p>Event envelope, public publisher API, transport SPI, subscription/filter contracts. Plain Java; no Spring, JMS, JPA, or Jackson.</p>
+          <span class="tag">required</span>
+        </div>
+        <div class="module">
+          <div class="name">sse-update-spring-boot-autoconfigure</div>
+          <p><code>@AutoConfiguration</code>, properties, MVC controller, emitter registry, heartbeat scheduler, JSON mapping, optional metrics and health.</p>
+          <span class="tag">required</span>
+        </div>
+        <div class="module">
+          <div class="name">sse-update-spring-boot-starter</div>
+          <p>Dependency-only entry point. Pulls in core, autoconfigure, Spring Boot base, Web MVC, and the local development transport.</p>
+          <span class="tag">published artifact</span>
+        </div>
+        <div class="module">
+          <div class="name">sse-update-transport-jms</div>
+          <p>Uses Spring JMS APIs and the consumer application's <code>ConnectionFactory</code>. No Artemis-specific class or broker dependency.</p>
+          <span class="tag">optional adapter</span>
+        </div>
+        <div class="module">
+          <div class="name">sse-update-transport-jdbc</div>
+          <p>Append-only event table, node cursor, poller, retention cleanup, migrations/examples. Depends on Spring JDBC, not JPA.</p>
+          <span class="tag">optional adapter</span>
+        </div>
+        <div class="module">
+          <div class="name">examples/sse-update-sample</div>
+          <p>The current task backend, React UI, Compose stack, and integration scenarios. It proves usage but is never transitively included.</p>
+          <span class="tag">not published</span>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><span class="section-no">04</span><h2>Public contracts</h2></div>
+      <p class="section-intro">Keep the SPI narrow. A user with any messaging service should only need an adapter bean, not a fork of the starter.</p>
+      <div class="code-grid">
+        <div class="code-card">
+          <div class="file-label">sse-update-core / SseUpdateEvent.java</div>
+          <pre><span class="kw">public record</span> <span class="type">SseUpdateEvent</span>(
+  String channel,       <span class="cm">// e.g. "tasks"</span>
+  String action,        <span class="cm">// created/updated/deleted</span>
+  String resourceId,
+  String originClientId,
+  String data,
+  String eventId,       <span class="cm">// unique per change</span>
+  Instant occurredAt
+) {}
+
+<span class="kw">@FunctionalInterface</span>
+<span class="kw">public interface</span> <span class="type">SseUpdatePublisher</span> {
+  <span class="kw">void</span> publish(SseUpdateEvent event);
+}</pre>
+        </div>
+        <div class="code-card">
+          <div class="file-label">sse-update-core / UpdateEventTransport.java</div>
+          <pre><span class="kw">public interface</span> <span class="type">UpdateEventTransport</span> {
+  <span class="kw">void</span> publish(SseUpdateEvent event);
+
+  <span class="cm">// Called once by starter lifecycle.</span>
+  AutoCloseable subscribe(
+    Consumer&lt;SseUpdateEvent&gt; consumer
+  );
+}
+
+<span class="cm">// User-provided transport wins over defaults.</span>
+<span class="kw">@Bean</span>
+UpdateEventTransport myTransport(MessagingService service) {
+  <span class="kw">return new</span> MyServiceAdapter(service);
+}</pre>
+        </div>
+      </div>
+      <div class="decision" style="margin-top: 16px;">
+        <div class="rail" style="background: var(--good);"></div>
+        <div class="body">
+          <h3>Event identity and transaction rules</h3>
+          <p><code>eventId</code> is not the domain object ID. It must be unique so retries can be deduplicated and can later support <code>Last-Event-ID</code>. Publish after a successful domain commit by default. Document that broker delivery is best-effort unless an outbox/transactional adapter is used; do not claim exactly-once delivery.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><span class="section-no">05</span><h2>Implementation slices</h2></div>
+      <p class="section-intro">Each slice should leave the repository buildable and have an explicit acceptance check.</p>
+      <div class="steps">
+        <div class="step">
+          <div class="when">Slice 1<br>1–2 days</div>
+          <div class="track"><span class="dot"></span><span class="line"></span></div>
+          <div class="step-body">
+            <h3>Freeze the contract and split the build</h3>
+            <p>Create the multi-project structure, event envelope, publisher, transport SPI, and local transport. Rename public concepts now: <code>notification</code>, <code>clientId</code>, <code>created</code>, and <code>TaskRepository</code>. Keep compatibility shims only if an external consumer already exists.</p>
+            <div class="deliverables"><span>core module</span><span>local transport</span><span>API unit tests</span><span>dependency checks</span></div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="when">Slice 2<br>2 days</div>
+          <div class="track"><span class="dot"></span><span class="line"></span></div>
+          <div class="step-body">
+            <h3>Extract the MVC SSE runtime</h3>
+            <p>Move emitter management out of <code>NotificationService</code>. Give every browser connection its own connection ID, while retaining client ID only for origin suppression. Add cleanup callbacks, finite configurable timeouts, heartbeat, bounded connection limits, graceful shutdown, and one endpoint.</p>
+            <div class="deliverables"><span>autoconfigure module</span><span>emitter registry</span><span>controller</span><span>properties metadata</span></div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="when">Slice 3<br>1–2 days</div>
+          <div class="track"><span class="dot"></span><span class="line"></span></div>
+          <div class="step-body">
+            <h3>Make JMS an optional adapter</h3>
+            <p>Replace the Artemis <code>Topic</code> bean and custom class-name message converter with an adapter using Spring JMS and a stable JSON envelope. Condition it on JMS classes, a <code>ConnectionFactory</code>, and <code>sse.update.transport=jms</code>. Test against two application contexts and Artemis.</p>
+            <div class="deliverables"><span>JMS artifact</span><span>no Artemis in core</span><span>multi-node test</span><span>sample profile</span></div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="when">Slice 4<br>2 days</div>
+          <div class="track"><span class="dot"></span><span class="line"></span></div>
+          <div class="step-body">
+            <h3>Add database broadcast and reliability semantics</h3>
+            <p>Implement the JDBC adapter as an append-only log. Each node reads events after its own cursor; cleanup only removes events older than the retention window and behind all active cursors. Provide Flyway/Liquibase-neutral SQL examples rather than silently modifying user schemas.</p>
+            <div class="deliverables"><span>JDBC artifact</span><span>Postgres integration test</span><span>retention job</span><span>outbox guidance</span></div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="when">Slice 5<br>1–2 days</div>
+          <div class="track"><span class="dot"></span><span class="line"></span></div>
+          <div class="step-body">
+            <h3>Turn the existing app into executable documentation</h3>
+            <p>Use only the published starter API from the task controller. Add local, JMS, and JDBC profiles; document custom transport implementation; add release metadata, Gradle publication, CI, compatibility policy, and Java-first examples.</p>
+            <div class="deliverables"><span>sample app</span><span>README</span><span>reference docs</span><span>publication pipeline</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><span class="section-no">06</span><h2>Current code → target ownership</h2></div>
+      <p class="section-intro">This keeps the starter domain-neutral and shows exactly what moves.</p>
+      <div class="table">
+        <div class="row head"><div class="cell">Current file</div><div class="cell">Target</div><div class="cell">Change</div></div>
+        <div class="row"><div class="cell"><code>NotificationService.kt</code></div><div class="cell">autoconfigure + transport modules</div><div class="cell">Split publisher, transport, registry, dispatcher, heartbeat, lifecycle.</div></div>
+        <div class="row"><div class="cell"><code>NotifcationController.kt</code></div><div class="cell">autoconfigure</div><div class="cell">Configurable endpoint; standard naming; header and query client ID support.</div></div>
+        <div class="row"><div class="cell"><code>JmsConfiguration.kt</code></div><div class="cell">transport-jms</div><div class="cell">Remove Artemis type; back off when a custom transport bean exists.</div></div>
+        <div class="row"><div class="cell"><code>JacksonJmsMessageConverter.kt</code></div><div class="cell">transport-jms</div><div class="cell">Use a fixed envelope type; never deserialize a class name supplied in a message.</div></div>
+        <div class="row"><div class="cell"><code>TaskController</code> + JPA files</div><div class="cell">sample</div><div class="cell">Publish after create/update/delete; domain remains outside starter.</div></div>
+        <div class="row"><div class="cell"><code>useSSE.ts</code> + task route</div><div class="cell">sample frontend</div><div class="cell">Use unique event IDs, invalidate by channel, and demonstrate reconnect behavior.</div></div>
+        <div class="row"><div class="cell"><code>WebConfiguration.kt</code></div><div class="cell">sample application</div><div class="cell">Do not ship permissive global CORS in the starter.</div></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><span class="section-no">07</span><h2>Configuration surface</h2></div>
+      <p class="section-intro">Use an owned namespace and generate Spring configuration metadata for IDE completion.</p>
+      <div class="config">
+        <div><code>sse.update.enabled</code><span>Master switch; default <code>true</code>.</span></div>
+        <div><code>sse.update.endpoint</code><span>Default <code>/sse/updates</code>.</span></div>
+        <div><code>sse.update.transport</code><span><code>local</code>, <code>jms</code>, or <code>jdbc</code>; custom bean overrides.</span></div>
+        <div><code>sse.update.heartbeat-interval</code><span>Use <code>Duration</code>; default around 15 seconds.</span></div>
+        <div><code>sse.update.connection-timeout</code><span>Finite server timeout; client reconnects.</span></div>
+        <div><code>sse.update.max-connections</code><span>Reject or shed load predictably.</span></div>
+        <div><code>sse.update.client-id-header</code><span>Default <code>X-SSE-Client-ID</code>.</span></div>
+        <div><code>sse.update.allow-client-id-query</code><span>Enables native <code>EventSource</code>, which cannot set custom headers.</span></div>
+        <div><code>sse.update.jms.destination</code><span>Adapter-specific topic name.</span></div>
+        <div><code>sse.update.jdbc.poll-interval</code><span>Adapter polling cadence.</span></div>
+        <div><code>sse.update.jdbc.retention</code><span>Minimum event-log retention.</span></div>
+        <div><code>sse.update.metrics-enabled</code><span>Conditional on Micrometer; default <code>true</code>.</span></div>
+        <div><code>sse.update.health-enabled</code><span>Conditional on Spring Boot health support; default <code>true</code>.</span></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><span class="section-no">08</span><h2>Definition of done</h2></div>
+      <p class="section-intro">The first release is ready when these behaviors—not only the happy path—are demonstrated.</p>
+      <div class="checks">
+        <div class="check"><strong>Transport independence</strong><span>The starter boots without JMS or a database. A custom <code>UpdateEventTransport</code> bean replaces the local default.</span></div>
+        <div class="check"><strong>Horizontal fan-out</strong><span>An event published on node A reaches clients connected to A and B through both JMS and JDBC profiles.</span></div>
+        <div class="check"><strong>Connection correctness</strong><span>Two tabs sharing a client ID coexist; completion, timeout, send failure, and shutdown remove only the correct connection.</span></div>
+        <div class="check"><strong>Transaction correctness</strong><span>A rolled-back domain change emits nothing. Reliability limits and outbox options are documented.</span></div>
+        <div class="check"><strong>Auto-configuration quality</strong><span>User beans win; conditions are tested with <code>ApplicationContextRunner</code>; imports and configuration metadata are present.</span></div>
+        <div class="check"><strong>Safe defaults</strong><span>No global CORS policy, no authorization based on client ID, bounded payload/connection settings, and no arbitrary class deserialization.</span></div>
+        <div class="check"><strong>Client recovery</strong><span>Reconnect is demonstrated. If replay is unavailable, the client performs a full refetch instead of assuming no events were missed.</span></div>
+        <div class="check"><strong>Consumable release</strong><span>Java examples, generated API docs, license, changelog, semantic version, and Maven publication are verified in a sample project.</span></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><span class="section-no">09</span><h2>Risks and controls</h2></div>
+      <p class="section-intro">These are the design mistakes most likely to make the starter unreliable or hard to adopt.</p>
+      <div class="risk-list">
+        <div class="risk"><div class="severity high">HIGH</div><div><strong>Database queue delivers to one node</strong><br>A normal queue/locked-row worker is not broadcast.</div><div>Use an append-only log and a cursor per application node, or require a database pub/sub feature through a custom adapter.</div></div>
+        <div class="risk"><div class="severity high">HIGH</div><div><strong>Commit and publish diverge</strong><br>The database commits but transport publish fails.</div><div>Default to after-commit publishing; document best-effort semantics; provide an outbox path for stronger guarantees.</div></div>
+        <div class="risk"><div class="severity">MED</div><div><strong>Slow clients consume server resources</strong></div><div>Bound connections and payload size, remove failed emitters, expose active/error counters, and load-test the chosen servlet container.</div></div>
+        <div class="risk"><div class="severity">MED</div><div><strong>Duplicate or reordered messages</strong></div><div>Require unique event IDs, make clients refetch/idempotently invalidate, and never promise exactly-once delivery.</div></div>
+        <div class="risk"><div class="severity">MED</div><div><strong>Client ID treated as security identity</strong></div><div>Use it only to suppress the origin's refresh. Add a request-based subscription resolver for authorization and filtering.</div></div>
+        <div class="risk"><div class="severity">MED</div><div><strong>Supporting MVC and WebFlux doubles scope</strong></div><div>Publish MVC in v1. Add a separate WebFlux autoconfigure/runtime module only after the SPI has stabilized.</div></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><span class="section-no">10</span><h2>Decisions before implementation</h2></div>
+      <p class="section-intro">These do not block the architecture, but they affect published names and compatibility.</p>
+      <div class="questions">
+        <div class="question"><strong>Artifact coordinates and project name</strong><p>Choose a stable group and neutral product name before package extraction. Recommended pattern: <code>io.github.&lt;owner&gt;:sse-update-spring-boot-starter</code>.</p></div>
+        <div class="question"><strong>Minimum supported Spring Boot line</strong><p>The repository is on Spring Boot 4 and Java 21. Decide whether the first release targets Boot 4 only or also maintains a Boot 3.x branch. Do not mix both in one artifact without compatibility tests.</p></div>
+        <div class="question"><strong>Database adapter scope</strong><p>Recommended v1: PostgreSQL-tested generic JDBC SQL with documented extension points. “Any database” should mean any system can implement the SPI, not that one SQL implementation is guaranteed on every dialect.</p></div>
+        <div class="question"><strong>Replay guarantee</strong><p>Recommended v1: best-effort live updates plus refetch on reconnect. Add optional durable replay later through a separate capability interface.</p></div>
+      </div>
+    </section>
+
+    <footer>
+      <p><strong>Plan basis:</strong> repository inspection on 3 July 2026, updated after the Java conversion. Current stack: Java 21, Spring Boot 4, Spring MVC, optional JMS, JPA/PostgreSQL, React/TanStack Query.</p>
+      <p>Spring Boot guidance used: custom auto-configuration is registered through <code>AutoConfiguration.imports</code>, should back off for user beans, and may be separated from the dependency-only starter.</p>
+      <p>References: <a href="https://docs.spring.io/spring-boot/reference/features/developing-auto-configuration.html">Creating your own auto-configuration</a> · <a href="https://docs.spring.io/spring-boot/reference/messaging/jms.html">Spring Boot JMS</a> · <a href="https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-async.html">Spring MVC async and SSE</a></p>
+    </footer>
+  </main>
+
+  <script>
+    const button = document.getElementById('theme-toggle');
+    const label = () => {
+      const stored = localStorage.getItem('sse-plan-theme');
+      button.textContent = `Theme: ${stored || 'auto'}`;
+    };
+    label();
+    button.addEventListener('click', () => {
+      const current = localStorage.getItem('sse-plan-theme') || 'auto';
+      const next = current === 'auto' ? 'dark' : current === 'dark' ? 'light' : 'auto';
+      if (next === 'auto') localStorage.removeItem('sse-plan-theme');
+      else localStorage.setItem('sse-plan-theme', next);
+      const dark = next === 'dark' || (next === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.classList.toggle('dark', dark);
+      label();
+    });
+  </script>
+</body>
+</html>

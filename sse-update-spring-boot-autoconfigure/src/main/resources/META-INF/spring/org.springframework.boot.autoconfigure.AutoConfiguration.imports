@@ -1,0 +1,4 @@
+com.github.khopland.sseupdate.autoconfigure.LocalTransportAutoConfiguration
+com.github.khopland.sseupdate.autoconfigure.SseUpdateAutoConfiguration
+com.github.khopland.sseupdate.autoconfigure.SseUpdateMetricsAutoConfiguration
+com.github.khopland.sseupdate.autoconfigure.SseUpdateHealthAutoConfiguration

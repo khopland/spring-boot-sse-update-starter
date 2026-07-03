@@ -1,0 +1,11 @@
+sse:
+  update:
+    transport: jdbc
+    jdbc:
+      stream: sse-updates
+      initialize-schema: true
+      poll-interval: 250ms
+      batch-size: 100
+      retention: 1h
+      consumer-timeout: 2m
+      cleanup-interval: 1m

@@ -1,107 +1,214 @@
-**SSE Update — Scalable Server-Sent Events Example**
+# SSE Update
 
-This repository is an opinionated example showing how to implement Server-Sent Events (SSE) on a scalable backend and a small frontend for testing and experimentation.
+Transport-neutral Server-Sent Events for Spring Boot applications.
 
-- **Tech stack (backend):** Kotlin + Spring Boot, JMS for message propagation.
-- **Tech stack (frontend):** Vite + React + TypeScript (in `web/`).
-- **Extras:** Docker Compose for quick local integration (see `compose.yaml`).
+This repository contains a reusable Spring Boot starter extracted from a scalable SSE example. It provides:
 
-**Why this repo**: SSE is simple to implement but requires thought when your backend is scaled across multiple instances. This example demonstrates how to use a message broker (JMS) to fan-out notifications from any server instance to all connected clients, while keeping the frontend minimal so you can focus on SSE behavior and scaling considerations.
+- a domain-neutral update event API
+- a transport SPI for JMS, Kafka, Redis, database logs, or custom messaging services
+- an in-memory transport for development and single-instance deployments
+- Spring MVC auto-configuration for the SSE endpoint, connection lifecycle, filtering, and heartbeats
+- an optional provider-neutral JMS topic transport
+- an optional JDBC event-log transport with per-instance cursors
+- optional Micrometer metrics and a Spring Boot health indicator
+- a Java task application and React client that consume the starter
 
-**Quick Links**
-- `bin/main/com/github/khopland/sse_update/` - backend Kotlin sources
-- `web/` - frontend app (Vite + React)
-- `compose.yaml` - local compose for services used by the example
+The starter currently targets Spring Boot 4, Java 21, and Spring MVC.
 
-**Getting Started (fast)**
-1. Start everything with Docker Compose (recommended for quick local testing):
+## Modules
 
-```bash
-docker compose -f compose.yaml up --build
+| Module | Purpose |
+|---|---|
+| `sse-update-core` | `SseUpdateEvent`, `SseUpdatePublisher`, and `UpdateEventTransport` |
+| `sse-update-transport-local` | In-process broadcast for one application instance |
+| `sse-update-transport-jms` | Provider-neutral JMS topic broadcast between application instances |
+| `sse-update-transport-jdbc` | Append-only database broadcast log with a cursor per application instance |
+| `sse-update-spring-boot-autoconfigure` | MVC endpoint, emitter registry, properties, lifecycle, and heartbeat |
+| `sse-update-spring-boot-starter` | Dependency-only starter with Web MVC and the local transport |
+| `examples/sse-update-sample` | Task API demonstrating starter usage |
+| `examples/web` | React/TanStack Query sample client |
+
+## Publish an update
+
+Inject `SseUpdatePublisher` after adding the starter dependency:
+
+```java
+@RestController
+class TaskController {
+    private final TaskRepository repository;
+    private final SseUpdatePublisher updates;
+
+    TaskController(TaskRepository repository, SseUpdatePublisher updates) {
+        this.repository = repository;
+        this.updates = updates;
+    }
+
+    @PutMapping("/tasks/{id}")
+    Task update(
+            @PathVariable long id,
+            @RequestHeader(value = "X-SSE-Client-ID", required = false) String clientId,
+            @RequestBody UpdateTask input
+    ) {
+        var saved = repository.save(/* domain change */);
+        updates.publish(new SseUpdateEvent(
+                "tasks", "updated", saved.getId().toString(), clientId
+        ));
+        return saved;
+    }
+}
 ```
 
-2. Or run backend and frontend separately:
+Clients connect to:
 
-- Backend (Kotlin/Spring Boot):
-
-```bash
-# from repository root
-./gradlew clean build
-./gradlew bootRun
+```text
+GET /sse/updates?channels=tasks
+X-SSE-Client-ID: <browser-generated-id>
+Accept: text/event-stream
 ```
 
-- Frontend (web):
+`originClientId` only prevents the browser that performed the mutation from receiving a redundant invalidation. It is not an authenticated identity and must not be used for authorization.
+
+## Use another messaging system
+
+Provide one `UpdateEventTransport` bean. Auto-configuration backs off from the local default:
+
+```java
+@Bean
+UpdateEventTransport updateTransport(MessagingService messagingService) {
+    return new UpdateEventTransport() {
+        @Override
+        public void publish(SseUpdateEvent event) {
+            messagingService.publish("application-updates", event);
+        }
+
+        @Override
+        public AutoCloseable subscribe(Consumer<SseUpdateEvent> consumer) {
+            return messagingService.subscribe("application-updates", consumer);
+        }
+    };
+}
+```
+
+Every running application instance must receive every event because each instance owns different SSE connections. A competing-consumer queue, where only one instance receives each message, is not sufficient.
+
+## Configuration
+
+```yaml
+sse:
+  update:
+    enabled: true
+    endpoint: /sse/updates
+    heartbeat-interval: 15s
+    connection-timeout: 30m
+    max-connections: 10000
+    client-id-header: X-SSE-Client-ID
+    allow-client-id-query: true
+    client-id-query-parameter: clientId
+    channels-query-parameter: channels
+    metrics-enabled: true
+    health-enabled: true
+```
+
+Applications can replace `SseSubscriptionResolver` to derive allowed channels from their authentication and authorization model. The starter deliberately does not configure CORS globally.
+
+## Use JMS between application instances
+
+Add `sse-update-transport-jms` and the Spring Boot starter for your JMS provider, then select the transport:
+
+```yaml
+sse:
+  update:
+    transport: jms
+    jms:
+      destination: sse-updates
+```
+
+The adapter uses the application's `jakarta.jms.ConnectionFactory` and standard Spring JMS APIs. It does not depend on Artemis, ActiveMQ, or another provider at runtime. Each application instance creates its own non-durable topic subscriber, so every instance receives every update.
+
+## Use a database between application instances
+
+Add `sse-update-transport-jdbc` and select the transport:
+
+```yaml
+sse:
+  update:
+    transport: jdbc
+    jdbc:
+      stream: sse-updates
+      poll-interval: 500ms
+      batch-size: 100
+      retention: 1h
+      consumer-timeout: 2m
+      cleanup-interval: 1m
+      initialize-schema: false
+```
+
+The adapter appends each event to `sse_update_event`. Every running application instance has an independent row in `sse_update_consumer`, so this remains a broadcast rather than a competing-consumer queue.
+
+Publishing uses Spring's transaction-aware `JdbcTemplate`. When the domain write and update event use the same `DataSource`, they commit or roll back together. Delivery from the log is at-least-once; consumers must tolerate duplicate event IDs.
+
+Schema initialization is opt-in. Production applications should apply the bundled [`schema.sql`](sse-update-transport-jdbc/src/main/resources/com/github/khopland/sseupdate/jdbc/schema.sql) through their normal migration process. The schema is tested against PostgreSQL, with fast tests also running on H2 in PostgreSQL compatibility mode.
+
+`consumer-id`, when configured, must be unique for every simultaneously running application instance. Leaving it empty generates a random instance identifier.
+
+## Observability
+
+When Micrometer is present, the starter registers:
+
+- `sse.update.connections.active`
+- `sse.update.events.sent`
+- `sse.update.events.failed`
+
+When Spring Boot health support is present, `sseUpdateHealthIndicator` reports connection and send counts. Neither Actuator nor a metrics backend is pulled into applications by the starter.
+
+## Maven artifacts
+
+All library modules produce normal, source, and Javadoc JARs with Maven publication metadata. Verify them locally with:
 
 ```bash
-cd web
+./gradlew publishToMavenLocal
+```
+
+The runnable applications are kept under `examples/` and are not published.
+
+## Run the sample
+
+Start PostgreSQL and the backend with the local transport:
+
+```bash
+docker compose -f examples/compose.yaml up -d postgres
+./gradlew :sse-update-sample:bootRun
+```
+
+To demonstrate cross-instance JMS broadcast, start PostgreSQL and Artemis and enable the sample's JMS profile:
+
+```bash
+docker compose -f examples/compose.yaml up -d
+./gradlew :sse-update-sample:bootRun --args='--spring.profiles.active=jms'
+```
+
+To use PostgreSQL itself as the broadcast transport:
+
+```bash
+docker compose -f examples/compose.yaml up -d postgres
+./gradlew :sse-update-sample:bootRun --args='--spring.profiles.active=jdbc'
+```
+
+Start the frontend in another terminal:
+
+```bash
+cd examples/web
 pnpm install
 pnpm run dev
 ```
 
-3. Visit the frontend in your browser (Vite default): `http://localhost:5173`.
-   The backend defaults to `http://localhost:8080` (Spring Boot default).
+Open <http://localhost:3000/tasks> in two browser windows. A change in one window invalidates and refreshes the task query in the other.
 
-**Build & Run (details)**
+## Verify
 
-- Backend
-  - Build: `./gradlew clean build` — produces a JAR under `build/`.
-  - Run locally (dev): `./gradlew bootRun` — picks up `src/main/resources/application.yaml`.
-  - Tests: `./gradlew test`.
+```bash
+./gradlew test
+cd examples/web && pnpm run build
+```
 
-- Frontend
-  - Install: `pnpm install` (or `npm install` if you prefer).
-  - Dev server: `pnpm run dev` — hot reloads while you edit.
-  - Production build: `pnpm run build`.
-
-- Docker Compose
-  - Quick start for integrated local testing: `docker compose -f compose.yaml up --build`.
-  - Tear down: `docker compose -f compose.yaml down`.
-
-**How it works (overview)**
-- Clients open an SSE connection to the backend (long-lived HTTP connection where the server sends events).
-- When application events occur (e.g., `NotificationService` publishes an event), the server publishes to a JMS topic.
-- A JMS listener (on each server instance) receives the message and forwards it to the set of connected SSE clients that instance knows about.
-- This pattern ensures all server instances can produce events and all clients receive them (broker fan-out), which is important when scaling horizontally.
-
-**Scaling considerations & best practices**
-- Use a message broker (JMS, Redis Pub/Sub, Kafka) for cross-instance event distribution.
-- Keep SSE connections simple and stateless on the server — keep only connection metadata in memory, and store durable information in a shared store if needed.
-- Prefer sticky sessions only when you store per-connection state on a single instance — otherwise, rely on broker-based fan-out.
-- Implement sensible reconnection logic on the client: SSE has automatic reconnect, but you should also consider backoff and re-subscription semantics.
-- Monitor connection counts and test limits — each SSE connection consumes server resources.
-
-**Testing & Observability**
-- The frontend in `web/` provides a small UI for opening many SSE connections and sending test notifications.
-- Add logging and metrics (connection open/close, events published/consumed) on the backend to observe behavior under load.
-
-**Troubleshooting**
-- If the frontend cannot connect to backend SSE endpoint:
-  - Verify backend is running at `http://localhost:8080`.
-  - Check browser console for CORS errors — adjust `WebConfiguration.kt` / Spring CORS if necessary.
-- If messages are not arriving across instances, check the JMS/compose logs to ensure the broker is healthy and topics are being published.
-
-**Where to look in this repo**
-- Backend entrypoint: `bin/main/com/github/khopland/sse_update/SseUpdateApplication.kt`
-- SSE and Web config: `bin/main/com/github/khopland/sse_update/WebConfiguration.kt`
-- Notification handling: `bin/main/com/github/khopland/sse_update/NotificationService.kt`, `NotifcationController.kt` and `NotificationMessage.kt`
-- Tasks & repository: `Task.kt`, `TaskReposetory.kt`, `OrderController.kt` (example domain logic)
-- Frontend test client: `web/src/integrations/sse/` — minimal hooks and devtools for SSE testing
-
-**Development tips**
-- Start the broker first when using Compose, then run the backend so it can connect to JMS cleanly.
-- Use your browser devtools network tab to observe the SSE connection and incoming `text/event-stream` frames.
-
-**Contributing**
-- Suggestions, bug reports, or improvements are welcome. Open an issue or submit a PR describing your change.
-
-**License**
-- This example repository is provided as-is for demonstration and learning purposes. Use it freely in your projects.
-
----
-
-If you want, I can also:
-- run the backend build and tests locally
-- run the frontend dev server and open the app
-- add a short `Makefile` or top-level `scripts` to simplify common commands
-
-Tell me which you'd like next.
+The implementation plan is available in [`sse-spring-boot-starter-plan.html`](sse-spring-boot-starter-plan.html).
